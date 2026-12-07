@@ -1,0 +1,119 @@
+﻿[
+  {
+    "seq": 1,
+    "t": 0,
+    "lot_id": "LOT-001",
+    "equipment": "EQ-A",
+    "chamber": "CH2",
+    "type": "process",
+    "message": "LOT-001 투입, 챔버 CH2 배정, 레시피 R-17"
+  },
+  {
+    "seq": 2,
+    "t": 10,
+    "lot_id": "LOT-001",
+    "equipment": "EQ-A",
+    "chamber": "CH2",
+    "type": "sensor",
+    "message": "챔버 압력 2.01 Torr (관리 범위 1.90~2.10)"
+  },
+  {
+    "seq": 3,
+    "t": 20,
+    "lot_id": "LOT-001",
+    "equipment": "EQ-A",
+    "chamber": "CH2",
+    "type": "sensor",
+    "message": "챔버 온도 순간 측정값 412℃ (관리 상한 405℃), 1회 샘플"
+  },
+  {
+    "seq": 4,
+    "t": 25,
+    "lot_id": "LOT-001",
+    "equipment": "EQ-A",
+    "chamber": "CH2",
+    "type": "sensor",
+    "message": "챔버 온도 398℃ (관리 범위 390~405℃)"
+  },
+  {
+    "seq": 5,
+    "t": 40,
+    "lot_id": "LOT-001",
+    "equipment": "EQ-A",
+    "chamber": "CH2",
+    "type": "process",
+    "message": "LOT-001 공정 완료, 레시피 R-17 정상 종료"
+  },
+  {
+    "seq": 6,
+    "t": 50,
+    "lot_id": "LOT-001",
+    "equipment": "EQ-B",
+    "chamber": null,
+    "type": "process",
+    "message": "LOT-001 투입"
+  },
+  {
+    "seq": 7,
+    "t": 60,
+    "lot_id": "LOT-001",
+    "equipment": "EQ-B",
+    "chamber": null,
+    "type": "alarm",
+    "message": "히터 온도 자동 보정량 +6.8% (경고 기준 +5.0%)"
+  },
+  {
+    "seq": 8,
+    "t": 80,
+    "lot_id": "LOT-001",
+    "equipment": "EQ-B",
+    "chamber": null,
+    "type": "process",
+    "message": "LOT-001 공정 완료"
+  },
+  {
+    "seq": 9,
+    "t": 90,
+    "lot_id": "LOT-001",
+    "equipment": "MET",
+    "chamber": null,
+    "type": "measurement",
+    "message": "막 두께 평균 1,046 nm (목표 1,000 ± 50 nm)"
+  },
+  {
+    "seq": 10,
+    "t": 95,
+    "lot_id": "LOT-001",
+    "equipment": "MET",
+    "chamber": null,
+    "type": "alarm",
+    "message": "웨이퍼 가장자리 막 두께 1,063 nm, 관리 상한 1,050 nm 초과"
+  },
+  {
+    "seq": 11,
+    "t": 120,
+    "lot_id": "LOT-001",
+    "equipment": "VIS",
+    "chamber": null,
+    "type": "alarm",
+    "message": "가장자리 영역 불량률 3.8% (기준 1.0%)"
+  },
+  {
+    "seq": 12,
+    "t": 150,
+    "lot_id": null,
+    "equipment": "LINE",
+    "chamber": null,
+    "type": "memo",
+    "message": "교대 인수인계 완료, 특이사항 없음"
+  },
+  {
+    "seq": 13,
+    "t": 180,
+    "lot_id": "LOT-001",
+    "equipment": "LINE",
+    "chamber": null,
+    "type": "process",
+    "message": "LOT-001 라인 통과 완료"
+  }
+]

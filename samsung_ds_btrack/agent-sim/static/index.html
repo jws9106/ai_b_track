@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-lab</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">agent-lab<span>도구와 에이전트 로컬 앱</span></div>
+    <nav class="tabs" aria-label="주요 탭">
+      <button class="tab on" data-tab="tools" aria-current="page">도구</button>
+      <button class="tab" data-tab="mcp">MCP</button>
+      <button class="tab" data-tab="agents" id="tabAgents">에이전트</button>
+    </nav>
+    <div class="chips"><span class="chip" id="chipTools">도구 –</span><span class="chip" id="chipNotes">메모 –</span></div>
+  </div>
+</header>
+<div id="errors" class="errors" role="alert" hidden></div>
+
+<main class="panel on" data-panel="tools">
+  <section class="card context-card" id="contextCard" aria-labelledby="contextHeading">
+    <div class="card-head"><h2 id="contextHeading">Context Window</h2><span class="section-tag" id="contextModel">사용량 확인 중…</span></div>
+    <div class="context-row"><span>전체 현황</span><strong id="contextTotal">—</strong></div>
+    <div class="context-track" id="contextCapacity" role="progressbar" tabindex="0" aria-label="최대 Context Window 대비 사용량" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-describedby="contextNote">
+      <div id="contextUsed" class="context-used"></div>
+    </div>
+    <div class="context-row"><span>사용 중 상세 현황</span><span class="context-caption">현재 사용량 = 100% · 항목별 추정</span></div>
+    <div class="context-stack" role="group" aria-label="현재 사용량의 항목별 비중">
+      <span id="contextInstructions" class="context-segment cw-instructions" tabindex="0" role="img"></span>
+      <span id="contextTools" class="context-segment cw-tools" tabindex="0" role="img"></span>
+      <span id="contextHistory" class="context-segment cw-context" tabindex="0" role="img"></span>
+    </div>
+    <div class="context-legend" aria-label="범례">
+      <span id="legendInstructions" tabindex="0"><i class="cw-instructions" aria-hidden="true"></i>Instructions <b></b></span>
+      <span id="legendTools" tabindex="0"><i class="cw-tools" aria-hidden="true"></i>Tools <b></b></span>
+      <span id="legendContext" tabindex="0"><i class="cw-context" aria-hidden="true"></i>Context <b></b></span>
+    </div>
+    <p class="hint context-note" id="contextNote" aria-live="polite"></p>
+    <p class="hint context-note">요청마다 새로 시작합니다. Context에는 이번 요청의 메시지·응답·도구 호출·실행 결과가 포함됩니다.</p>
+    <div id="contextTooltip" class="context-tooltip" role="tooltip" hidden></div>
+  </section>
+  <div class="page-heading"><span class="eyebrow">TOOL CALLING</span><h1>도구로 처리하는 요청</h1><p>역할 지시문과 도구 설명을 바꾸고, 대화창에서 실행 결과를 확인하세요.</p></div>
+  <section class="card" id="roleCard">
+    <div class="card-head"><h2>역할 지시문</h2><button class="ghost" id="resetPrompt">되돌리기</button></div>
+    <label for="prompt" class="hint">AI가 요청을 처리할 때 따르는 지침입니다. 수정한 뒤 [역할 적용]을 누르세요.</label>
+    <textarea id="prompt" rows="7"></textarea><button class="apply" id="savePrompt">역할 적용</button>
+  </section>
+  <div class="tools-workspace">
+    <section class="card interaction-card conversation-card">
+      <div class="card-head"><h2>대화창</h2></div>
+      <p class="hint">요청을 보내고, 답변과 호출된 도구를 확인하세요.</p>
+      <label class="sr-only" for="message">도구를 사용해 처리할 요청</label>
+      <div class="ask"><input id="message" type="text" placeholder="회의 메모 좀 찾아줘" autocomplete="off"><button class="primary" id="send">보내기</button></div>
+      <div id="answer" class="answer" aria-live="polite" hidden></div>
+      <div id="calls" class="calls"></div>
+    </section>
+    <section class="card tool-editor-card">
+      <div class="card-head"><h2>도구</h2><button class="ghost" id="resetTools">설명문 되돌리기</button></div>
+      <p class="hint">설명문을 수정하고 [설명 적용]을 누르면 반영됩니다.</p>
+      <div id="toolList"></div>
+    </section>
+  </div>
+  <section class="card" id="notesCard" aria-labelledby="notesHeading">
+    <div class="card-head"><h2 id="notesHeading">메모 데이터</h2><button class="ghost" id="resetNotes">메모 초기화</button></div>
+    <p class="notes-path">데이터 경로: <code id="dataPath"></code></p>
+    <p class="hint">메모 저장·삭제 도구의 실행 결과가 반영됩니다.</p>
+    <div class="notes">
+      <table class="notes-table" aria-labelledby="notesHeading">
+        <thead><tr><th scope="col">제목</th><th scope="col">내용</th></tr></thead>
+        <tbody id="notes"></tbody>
+      </table>
+    </div>
+  </section>
+  <section class="card" id="traceCard">
+    <div class="card-head"><h2>API 호출 내역</h2><span class="section-tag" id="traceTag">요청 → 응답 → 도구 실행 → 요청 → 응답</span></div>
+    <p class="hint">대화창의 요청 하나를 처리하는 동안 앱이 OpenAI로 보낸 요청과 돌아온 응답, 그 사이에 앱이 실행한 도구를 일어난 순서대로 보여줍니다.
+      실제 본문 중 주요 항목만 표시합니다 — 요청은 <code>model</code>·<code>instructions</code>·<code>input</code>·<code>tools</code>, 응답은 <code>id</code>·<code>object</code>·<code>model</code>·<code>output</code>.
+      나머지 항목(reasoning·temperature·store·usage 등)은 보내고 받지만 여기서는 생략합니다. API 키는 HTTP 헤더로만 가므로 본문에는 없습니다.</p>
+    <div id="trace" class="trace"></div>
+  </section>
+</main>
+
+<main class="panel" data-panel="mcp">
+  <div class="page-heading"><span class="eyebrow">MODEL CONTEXT PROTOCOL</span><h1>외부 도구 연결</h1><p>MCP 서버를 연결하고, 앱에서 사용할 수 있는 도구를 확인하세요.</p></div>
+  <div class="mcp-workspace">
+    <section class="card">
+      <div class="card-head"><h2>MCP 서버</h2><span class="section-tag">연결 관리</span></div>
+      <form id="mcpAddForm" class="mcp-add">
+        <label for="mcpUrl">MCP 서버 주소</label>
+        <input id="mcpUrl" type="url" placeholder="https://서버주소/mcp" required autocomplete="off" spellcheck="false" aria-describedby="mcpHelp">
+        <button id="mcpAdd" type="submit" class="primary">추가하고 연결</button>
+      </form>
+      <p id="mcpHelp" class="hint">Streamable HTTP 서버 주소를 입력하세요. 연결된 서버의 도구가 오른쪽 목록에 추가됩니다.</p>
+      <p id="mcpNote" class="meta" aria-live="polite"></p>
+      <div id="mcpList"></div>
+    </section>
+    <section class="card"><div class="card-head"><h2>앱에 연결된 도구</h2><span id="mergedCount" class="count">0개</span></div><p class="hint">내장 도구와 연결된 MCP 도구의 이름, 제공 서버와 설명을 확인합니다.</p><div id="mergedTools" class="merged"></div></section>
+  </div>
+</main>
+
+<main class="panel" data-panel="agents">
+  <div class="page-heading"><span class="eyebrow">MULTI-AGENT</span><h1>에이전트 협업</h1><p>연구책임자가 조사와 실험을 맡기고, 돌아온 결과를 검토합니다.</p></div>
+  <nav class="section-links" aria-label="에이전트 탭 내 이동"><a href="#requestCard">연구 요청</a><a href="#progressCard">진행 상황</a><a href="#logCard">실행 기록</a><a href="#processCard">에이전트 상태</a><a href="#filesCard">연구 자료</a></nav>
+  <section class="card interaction-card" id="requestCard">
+    <div class="card-head"><h2>연구 요청</h2><span class="section-tag">연구책임자에게 요청</span></div>
+    <p class="hint">제공된 <code>line_transition.csv</code>는 예시용 가상 사업 데이터입니다. 연구 요청이 기본으로 입력되어 있습니다. 내용을 확인한 뒤 [연구 시작]을 누르세요. 예시 질문을 누르면 기본 요청을 다시 채웁니다. 꺼져 있는 연구원은 연구를 시작할 때 자동으로 띄웁니다.</p>
+    <div class="qchips" id="questionChips"></div>
+    <label class="sr-only" for="question">연구 요청</label><textarea id="question" rows="10" placeholder="연구할 질문과 조건을 입력하세요"></textarea>
+    <div class="runrow"><button class="primary" id="startResearch">연구 시작</button><button class="stop" id="stopResearch" disabled>중지</button></div><div id="researchNote" class="meta" aria-live="polite"></div>
+  </section>
+  <section class="card" id="followCard" hidden>
+    <div class="card-head"><h2>이어서 물어보기</h2><button class="ghost" id="resetSession">새 연구로 시작</button></div><p class="hint">앞선 연구를 바탕으로 조건을 바꾸거나 추가 질문을 합니다.</p>
+    <div class="qchips" id="followChips"></div>
+    <label class="sr-only" for="followQuestion">후속 질문</label><div class="ask"><input id="followQuestion" type="text" autocomplete="off" placeholder="조건을 바꾸거나 추가로 확인할 내용을 입력하세요"><button class="primary" id="askFollow">이어서 맡기기</button></div>
+  </section>
+  <section class="card graph-card" id="progressCard">
+    <div class="card-head"><h2>진행 상황</h2><span class="status" id="graphStatus" aria-live="polite">대기 중</span></div>
+    <p class="hint">연구책임자와 연구원 사이에 오가는 지시와 보고를 표시합니다.</p>
+    <svg id="graph" viewBox="0 0 640 240" role="img" aria-label="연구책임자와 두 연구원 사이의 통신">
+  <path class="wire-base" d="M 294.53 61.85 L 165.47 142.15"></path>
+  <path class="wire-base" d="M 345.47 61.85 L 474.53 142.15"></path>
+  <path class="wire-none" d="M 170 158 L 470 158"></path>
+  <rect class="wire-none-bg" x="254" y="145" width="132" height="25" rx="12"></rect>
+  <text class="wire-none-tx" x="320" y="162">직접 통신 없음</text>
+  <path id="flow" class="flow" d="" hidden></path>
+  <circle id="packet" class="packet" r="6" hidden></circle>
+  <g class="node" data-role="orchestrator">
+    <circle class="halo" cx="320" cy="46" r="30"></circle>
+    <circle class="disc" cx="320" cy="46" r="30"></circle>
+    <text class="tag" x="320" y="46">책임</text>
+    <text class="name" x="320" y="95">연구책임자</text>
+    <text class="sub" x="320" y="114" data-sub="orchestrator">상태 확인 중</text>
+  </g>
+  <g class="node" data-role="research">
+    <circle class="halo" cx="140" cy="158" r="30"></circle>
+    <circle class="disc" cx="140" cy="158" r="30"></circle>
+    <text class="tag" x="140" y="158">조사</text>
+    <text class="name" x="140" y="207">자료조사 연구원</text>
+    <text class="sub" x="140" y="226" data-sub="research">상태 확인 중</text>
+  </g>
+  <g class="node" data-role="experiment">
+    <circle class="halo" cx="500" cy="158" r="30"></circle>
+    <circle class="disc" cx="500" cy="158" r="30"></circle>
+    <text class="tag" x="500" y="158">실험</text>
+    <text class="name" x="500" y="207">실험수행 연구원</text>
+    <text class="sub" x="500" y="226" data-sub="experiment">상태 확인 중</text>
+  </g>
+</svg>
+    <div id="wire" class="wirebox" hidden><div class="wirebox-head"><span class="dir" id="wireDir"></span><span class="kind" id="wireKind"></span></div><pre id="wireText"></pre></div>
+  </section>
+  <section class="card" id="logCard"><div class="card-head"><h2>실행 기록</h2><span class="section-tag">지시 · 보고 · 연구원이 안에서 한 일</span></div><p class="hint">연구책임자와 연구원이 주고받은 지시와 보고가 대화처럼 실시간으로 쌓입니다. 보고를 펼치면 연구원이 안에서 실행한 코드·읽은 파일·OpenAI와 주고받은 내용이 보입니다.</p><div id="researchLog" class="chat"></div></section>
+  <section class="card" id="processCard">
+    <div class="card-head"><h2>에이전트 상태</h2><div class="head-actions"><button class="ghost" id="agentsStartAll">모두 시작</button><button class="ghost" id="agentsStopAll">모두 종료</button><button class="ghost" id="agentsRefresh">새로 고침</button></div></div><p class="hint">연구원은 별도 프로세스로 실행됩니다. 각 역할의 상태와 사용 도구를 확인하세요.</p><div id="agentList"></div>
+  </section>
+  <section class="card" id="filesCard">
+    <div class="card-head"><h2>연구 자료</h2><label class="pick" for="fileInput" role="button" tabindex="0">파일 올리기</label><input type="file" id="fileInput" accept=".csv,.txt,.json" multiple hidden></div>
+    <p class="hint">실험수행 연구원이 읽는 파일입니다. 파일을 끌어 놓거나 선택하세요. CSV·TXT·JSON, 파일당 2MB까지.</p><div id="fileList" class="files"></div><div id="fileNote" class="meta" aria-live="polite"></div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

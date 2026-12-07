@@ -1,0 +1,11 @@
+# Local configuration and generated data
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+data/
+chroma_db/
+*.log

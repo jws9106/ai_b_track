@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rag-lab</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="band-brand">
+    <div class="bar">
+      <div class="brand">rag-lab</div>
+      <nav id="nav">
+        <button class="tab on" data-pane="p1"><b>①</b> 업로드 &amp; 파싱</button>
+        <button class="tab" data-pane="p2"><b>②</b> 청킹</button>
+        <button class="tab" data-pane="p3"><b>③</b> 임베딩</button>
+        <button class="tab" data-pane="p4"><b>④</b> 검색</button>
+      </nav>
+    </div>
+  </div>
+  <div class="band-status">
+    <div class="status" id="status">
+      <div class="status-line system-status">
+        <span class="status-heading">시스템</span>
+        <span class="chip"><i>데이터베이스</i><b id="st-database">ChromaDB</b></span>
+        <span class="chip"><i>임베딩 모델</i><b id="st-model">—</b></span>
+        <span class="chip on"><i>적재된 청크</i><b id="st-store">0</b></span>
+      </div>
+      <div class="status-line document-status">
+        <span class="status-heading">현재 문서</span>
+        <button class="chip doc-chip" id="doc-name-toggle" aria-expanded="false" aria-controls="full-document-name" title="문서명 전체 보기"><b id="st-doc">—</b></button>
+        <span class="chip"><i>쪽 · 글자</i><b id="st-size">—</b></span>
+        <span class="chip"><i>청크</i><b id="st-chunks">—</b></span>
+      </div>
+    </div>
+    <div id="full-document-name" class="full-document-name hidden"></div>
+  </div>
+</header>
+
+<main>
+
+<!-- ① PDF 업로드 ------------------------------------------------- -->
+<section id="p1" class="pane on">
+  <h2>업로드 &amp; 파싱 <span class="sub">파일에서 글자를 뽑아냅니다. 이 단계를 파싱이라고 합니다.</span></h2>
+
+  <ol class="substeps">
+    <li>PDF를 고른다</li>
+    <li>글자를 뽑아낸다</li>
+    <li>페이지마다 얼마나 뽑혔는지 확인한다</li>
+  </ol>
+
+  <div class="row controls">
+    <input type="file" id="file" accept="application/pdf">
+    <button id="btn-upload" class="primary">업로드 &amp; 파싱</button>
+    <span id="upload-msg" class="msg"></span>
+  </div>
+
+  <div id="doc-summary" class="cards hidden"></div>
+
+  <div id="doc-view" class="hidden">
+    <p class="hint">막대 하나가 한 페이지입니다. 높이는 뽑아낸 글자 수이고, 붉은 막대는 글자가 거의
+      나오지 않은 페이지입니다. 원본 PDF의 해당 쪽을 열어 무엇이 있었는지 확인해 보세요.</p>
+    <div id="page-bars" class="bars"></div>
+    <div class="row tight">
+      <button id="page-prev">◀</button>
+      <span id="page-label">1 / 1</span>
+      <button id="page-next">▶</button>
+      <span id="page-chars" class="hint"></span>
+    </div>
+    <pre id="doc-text" class="doc"></pre>
+  </div>
+</section>
+
+<!-- ② 청킹 ------------------------------------------------------- -->
+<section id="p2" class="pane">
+  <h2>청킹 <span class="sub">뽑아낸 글을 조각으로 자릅니다. 자르는 기준은 세 가지입니다.</span></h2>
+
+  <ol class="substeps">
+    <li>자르는 기준을 고른다</li>
+    <li>미리보기로 조각을 확인한다</li>
+    <li>조각 하나를 눌러 전문을 읽는다</li>
+  </ol>
+
+  <div id="p2-need" class="need hidden">먼저 ①에서 PDF를 올려 주세요.</div>
+
+  <div class="row controls">
+    <label><input type="radio" name="strategy" value="fixed" checked> 고정 길이</label>
+    <label><input type="radio" name="strategy" value="structure"> 구조 경계</label>
+    <label><input type="radio" name="strategy" value="paragraph"> 문단</label>
+    <span class="sep"></span>
+    <label>길이 <input type="number" id="size" value="500" min="100" max="2000" step="50"></label>
+    <button id="btn-chunk" class="primary">미리보기</button>
+    <span id="chunk-msg" class="msg"></span>
+  </div>
+
+  <div id="chunk-summary" class="cards hidden"></div>
+  <div id="chunk-list" class="chunks"></div>
+</section>
+
+<!-- ③ 임베딩 ----------------------------------------------------- -->
+<section id="p3" class="pane">
+  <h2>임베딩 <span class="sub">조각을 숫자 배열로 바꿔 저장합니다.</span></h2>
+
+  <ol class="substeps">
+    <li>조각을 임베딩 모델로 보낸다</li>
+    <li>돌아온 숫자 배열을 데이터베이스에 넣는다</li>
+    <li>조각 하나의 숫자를 열어 본다</li>
+  </ol>
+
+  <div id="p3-need" class="need hidden">먼저 ②에서 청킹을 실행해 주세요.</div>
+
+  <div class="row controls">
+    <button id="btn-embed" class="primary">적재</button>
+    <button id="btn-reset">데이터베이스 비우기</button>
+    <span id="embed-msg" class="msg"></span>
+  </div>
+
+  <div id="store-summary" class="cards"></div>
+  <h3 class="section-label">적재된 문서 <span>문서명을 눌러 저장 내용을 확인하세요.</span></h3>
+  <div id="store-docs" class="table-wrap"></div>
+
+  <section id="stored-document" class="stored-document hidden">
+    <span class="selection-label">선택한 문서의 DB 기록</span>
+    <h3 id="stored-title"></h3>
+    <p class="hint">데이터베이스에 저장된 청크 원문, 메타데이터와 벡터입니다. 숫자 배열은 청크별로 펼쳐 확인할 수 있습니다.</p>
+    <div id="stored-records" class="chunks"></div>
+    <button id="stored-more" class="hidden">더 보기</button>
+  </section>
+  <div class="row tight" style="margin-top:14px">
+    <span id="peek-document" class="hint">문서 목록에서 조회할 문서를 선택하세요.</span>
+    <label>청크 번호 <input type="number" id="peek-idx" value="0" min="0"></label>
+    <button id="btn-peek">숫자 배열 보기</button>
+    <span id="peek-msg" class="msg"></span>
+  </div>
+  <div id="peek-out" class="vec hidden"></div>
+</section>
+
+<!-- ④ 검색 ------------------------------------------------------- -->
+<section id="p4" class="pane">
+  <h2>검색 <span class="sub">질문도 같은 방식으로 숫자 배열이 됩니다. 가까운 조각부터 꺼냅니다.</span></h2>
+
+  <ol class="substeps">
+    <li>질문을 숫자 배열로 바꾼다</li>
+    <li>저장된 조각과 거리를 잰다</li>
+    <li>가까운 순으로 K개를 꺼낸다</li>
+    <li>꺼낸 조각을 근거로 답을 만든다</li>
+  </ol>
+
+  <div id="p4-need" class="need hidden">먼저 ③에서 적재해 주세요.</div>
+
+  <div class="row controls">
+    <input type="text" id="query" placeholder="질문을 입력하세요" autocomplete="off">
+    <label>K <input type="number" id="k" value="5" min="1" max="20"></label>
+    <label class="toggle"><input type="checkbox" id="gen"> 답변 생성</label>
+    <button id="btn-search" class="primary">검색</button>
+    <span id="search-msg" class="msg"></span>
+  </div>
+
+  <div id="answer" class="answer hidden"></div>
+  <div id="query-vec" class="vec hidden"></div>
+  <div id="hits" class="chunks"></div>
+</section>
+
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>모의 생산라인</title>
+<link rel="stylesheet" href="/static/style.css">
+<body>
+<h1>모의 생산라인</h1>
+<p class="muted">6교시 · 실제 생산 정보가 없는 교육용 합성 데이터입니다.</p>
+<nav class="tabs">
+  <button id="tab-line" class="tab on" data-tab="line">생산라인</button>
+</nav>
+
+<section id="pane-line">
+  <div class="card"><h2 id="status">연결 중</h2><div class="bar"><div id="bar" style="width:0%"></div></div>
+    <p>LOT-001 · EQ-A → EQ-B → MET → VIS</p>
+    <button data-ctl="play">재생 시작</button>
+    <button class="secondary" data-ctl="pause">일시 정지</button>
+    <button class="secondary" data-ctl="advance">끝까지 보기</button>
+    <button class="secondary" data-ctl="reset">처음부터</button>
+    <p id="error" role="alert" class="err"></p></div>
+  <div class="card"><h2>공개된 이벤트</h2><div class="scroll"><table><thead><tr><th>순서</th><th>시각</th><th>장비</th><th>내용</th></tr></thead><tbody id="events"></tbody></table></div>
+    <p><a href="/api/events?since=0" target="_blank">이벤트 API 보기</a> · <a href="/api/status" target="_blank">상태 API 보기</a></p></div>
+</section>
+<script src="/static/app.js"></script>
+</html>

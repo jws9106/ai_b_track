@@ -1,0 +1,26 @@
+﻿[
+  {
+    "id": "PM-001",
+    "equipment": "EQ-A",
+    "chamber": "CH2",
+    "when": "LOT-001 투입 10분 전",
+    "type": "정비(PM)",
+    "memo": "상부 전극 교체 후 재조립. 재조립 후 시험 가동 1회 생략."
+  },
+  {
+    "id": "PM-002",
+    "equipment": "EQ-B",
+    "chamber": null,
+    "when": "3주 전",
+    "type": "정기 점검",
+    "memo": "히터 점검, 이상 없음."
+  },
+  {
+    "id": "PM-003",
+    "equipment": "VIS",
+    "chamber": null,
+    "when": "2일 전",
+    "type": "정기 점검",
+    "memo": "카메라 렌즈 청소."
+  }
+]
