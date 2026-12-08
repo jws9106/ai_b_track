@@ -1,3 +1,17 @@
 {
-  "mcpServers": {}
+  "mcpServers": {
+    "server_b4114941dc55dc3c": {
+      "url": "https://learn.microsoft.com/api/mcp"
+    },
+    "server_d33d6835ddc313d3": {
+      "url": "http://127.0.0.1:8780/mcp"
+    },
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@0.0.86"
+      ]
+    }
+  }
 }

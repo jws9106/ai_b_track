@@ -9,6 +9,7 @@
 <p class="muted">6교시 · 실제 생산 정보가 없는 교육용 합성 데이터입니다.</p>
 <nav class="tabs">
   <button id="tab-line" class="tab on" data-tab="line">생산라인</button>
+  <button id="tab-watch" class="tab" data-tab="watch">감시</button>
 </nav>
 
 <section id="pane-line">
@@ -21,6 +22,38 @@
     <p id="error" role="alert" class="err"></p></div>
   <div class="card"><h2>공개된 이벤트</h2><div class="scroll"><table><thead><tr><th>순서</th><th>시각</th><th>장비</th><th>내용</th></tr></thead><tbody id="events"></tbody></table></div>
     <p><a href="/api/events?since=0" target="_blank">이벤트 API 보기</a> · <a href="/api/status" target="_blank">상태 API 보기</a></p></div>
+</section>
+
+<section id="pane-watch" hidden>
+  <div class="card"><div class="row">
+      <button id="watch-start">감시 시작</button>
+      <button id="watch-stop" class="secondary" disabled>감시 중지</button>
+      <span id="watch-state" class="pill">대기</span>
+      <span id="watch-elapsed" class="muted">경과 0초 / 180초</span>
+      <label>조사 기준값 <input type="number" id="threshold" min="0" max="1" step="0.05" value="0.5"></label>
+    </div>
+    <p id="watch-key" class="err" hidden>OpenAI API 키가 없습니다. .env를 확인하세요.</p>
+    <p class="muted" id="watch-model"></p>
+    <p id="watch-error" role="alert" class="err"></p></div>
+  <div class="card"><h2>감시한 이벤트</h2><div class="scroll"><table><thead><tr><th>seq</th><th>장비</th><th>이벤트 내용</th><th>조사 필요 확률</th><th>상태</th></tr></thead><tbody id="watch-events"></tbody></table></div>
+    <p id="watch-empty" class="muted">감시 시작을 누르면 새 이벤트가 2초마다 한 줄씩 추가되고, 한 번에 하나씩 판정합니다.</p></div>
+  <div class="card" id="watch-detail" hidden><h2 id="watch-detail-title">이벤트 상세</h2>
+    <h3>생산라인 이벤트 API</h3>
+    <p>Method <code id="watch-method"></code> · URL <code id="watch-url"></code></p>
+    <button class="small secondary copy" data-copy="watch-json">복사</button>
+    <p class="muted">응답 JSON</p>
+    <pre id="watch-json"></pre>
+    <h3>OpenAI Decisions API</h3>
+    <p id="dec-summary" class="muted"></p>
+    <div class="grid2">
+      <div><button class="small secondary copy" data-copy="dec-req">복사</button><p class="muted">Request</p><pre id="dec-req"></pre></div>
+      <div><button class="small secondary copy" data-copy="dec-res">복사</button><p class="muted">Response</p><pre id="dec-res"></pre></div>
+    </div>
+    <h3>Decisions 테스트</h3>
+    <p class="muted">input을 고쳐 정확히 1회 호출합니다. 감시 기록은 바뀌지 않습니다. (2000자 이하)</p>
+    <textarea id="test-input" maxlength="2000"></textarea>
+    <p><button id="test-run">Decisions 테스트</button> <span id="test-error" class="err"></span></p>
+    <div id="test-results"></div></div>
 </section>
 <script src="/static/app.js"></script>
 </html>

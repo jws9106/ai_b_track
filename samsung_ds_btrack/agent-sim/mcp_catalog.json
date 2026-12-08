@@ -1,1 +1,25 @@
-{}
+{
+  "server_b4114941dc55dc3c": {
+    "label": "learn.microsoft.com",
+    "spec": {
+      "url": "https://learn.microsoft.com/api/mcp"
+    }
+  },
+  "server_d33d6835ddc313d3": {
+    "label": "127.0.0.1:8780",
+    "spec": {
+      "url": "http://127.0.0.1:8780/mcp"
+    }
+  },
+  "playwright": {
+    "label": "Playwright",
+    "detail": "브라우저 자동화 (로컬 stdio, @playwright/mcp 0.0.86)",
+    "spec": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@0.0.86"
+      ]
+    }
+  }
+}

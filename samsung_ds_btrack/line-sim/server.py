@@ -8,7 +8,10 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+import investigator
+import openai_client
 import sim
+import watch
 from sim import PLAYBACK, ROOT
 
 STATIC = {'/static/app.js': ('app.js', 'text/javascript; charset=utf-8'),
@@ -46,6 +49,12 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in STATIC:
             name, ctype = STATIC[url.path]
             return self.file(ROOT / 'static' / name, ctype)
+        if url.path == '/api/config':
+            return self.reply({'has_key': openai_client.has_key(),  # 키 값은 돌려주지 않는다
+                               'decisions_model': openai_client.DECISIONS_MODEL,
+                               'default_threshold': watch.DEFAULT_THRESHOLD})
+        if url.path == '/api/watch/state':
+            return self.reply(watch.WATCHER.state())
         try:
             params = parse_qs(url.query)
             status, events = PLAYBACK.snapshot(params)
@@ -89,7 +98,20 @@ class Handler(BaseHTTPRequestHandler):
             action = path.removeprefix('/api/')
             if action in CONTROL:
                 return self.reply(PLAYBACK.control(action, payload))
+            if action == 'watch/start':
+                return self.reply(watch.WATCHER.start())
+            if action == 'watch/stop':
+                return self.reply(watch.WATCHER.stop(payload.get('watch_id')))
+            if action == 'watch/decide':
+                return self.reply(watch.WATCHER.decide(payload.get('watch_id'), payload.get('seq')))
+            if action == 'watch/investigate':
+                return self.reply(investigator.investigate(watch.WATCHER, payload.get('watch_id'),
+                                                           payload.get('seq'), payload.get('threshold')))
+            if action == 'decisions/test':
+                return self.reply(watch.test_decision(payload.get('input')))
             self.reply({'error': '주소를 찾을 수 없습니다.'}, 404)
+        except LookupError as exc:
+            self.reply({'error': str(exc)}, 409)
         except (ValueError, TypeError) as exc:
             self.reply({'error': str(exc)}, 400)
 
@@ -105,6 +127,7 @@ def main():
         return 1
     print(f'Line simulation: http://127.0.0.1:{args.port}/', flush=True)
     print('Synthetic classroom data only. Ctrl+C to stop.', flush=True)
+    print('OPENAI_API_KEY: ' + ('found' if openai_client.has_key() else 'NOT FOUND'), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
