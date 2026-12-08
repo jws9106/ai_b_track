@@ -26,7 +26,8 @@ PORT = 8780
 server = MCPServer(
     name="rag-lab-semiconductor",
     instructions=(
-        "반도체 기술 문서(메모리 소자, SRAM·DRAM, 소프트 오류·방사선 영향, 공정·신뢰성) 검색 서버. "
+        "반도체 품질·신뢰성 문서 검색 서버(Samsung DS 품질 핸드북, ST AN4750 STM32 소프트 오류 대응, "
+        "TI SLZA002 패키지 습기 민감도(MSL), Baumann 소프트 오류 완화 논문). "
         "반도체 관련 질문에 답하기 전에 search_semiconductor_docs로 근거를 찾고 출처를 밝힌다."
     ),
 )

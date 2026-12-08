@@ -16,17 +16,35 @@ SEMICONDUCTOR_SEARCH_TOOL = {
     "type": "function",
     "name": "search_semiconductor_docs",
     "description": (
-        "적재된 반도체 기술 문서(메모리 소자, SRAM·DRAM, 소프트 오류·방사선 영향, "
-        "공정·신뢰성 등)에서 질문과 의미가 가장 가까운 근거 청크 3개를 벡터 검색으로 찾는다. "
-        "반도체 관련 사실·원리·수치를 답하기 전에 호출하고, 반환된 청크의 내용과 "
-        "출처(문서명·쪽)를 근거로 답한다. 결과가 비어 있으면 문서에 근거가 없다는 뜻이다."
+        "반도체 품질·신뢰성 영문 기술 문서 4종에서 질문과 의미가 가장 가까운 근거 청크 3개를 "
+        "찾는다. 수록 문서:\n"
+        "1) Samsung DS Quality Handbook (Rev.05, 2021; DS=Device Solutions, 즉 삼성반도체): 품질 방침, 품질경영시스템(QMS)·감사, "
+        "제품 개발·인증(qualification) 단계, 소프트웨어 품질, 원자재·외주 품질, 제조 품질 "
+        "(공정 변경 관리, 계측 장비 관리, 부적합품 처리, 추적성), 고객 품질 지원.\n"
+        "2) ST AN4750 'Handling of soft errors in STM32 applications': 고장 분류(체계적·랜덤), "
+        "IEC 61508(SIL)·IEC 60730 Class B 기능 안전, 검출·보상 기법, 구조적·기능적·시간적·정보 "
+        "중복(redundancy), SRAM 소프트 오류 대응 하드웨어(ECC·패리티)·소프트웨어 기법.\n"
+        "3) TI SLZA002 '플랜지 실장 패키지의 습기 민감도(MSL) 분류': IPC/J-STD-020 MSL 시험, "
+        "노출 다이 패들 패키지, 무연 리플로 시 박리(delamination)와 완화 기법, 경쟁사 비교.\n"
+        "4) Baumann 'Soft-Error Mitigation' (IEEE 2005): 소프트 오류의 세 가지 원인(패키지 "
+        "우라늄·토륨의 알파 입자, 고에너지 우주선 중성자, BPSG의 붕소-10과 저에너지 중성자), "
+        "전하 수집(Qcoll)·임계 전하, SER(FIT) 단위, 공정 미세화에 따른 DRAM·SRAM·플립플롭·조합 "
+        "논리의 SER 추세, 재료 정제·BPSG 제거·ECC 등 완화 방법.\n"
+        "반도체 품질 관리, 신뢰성 시험, 패키지 습기 민감도, 소프트 오류의 원인·영향·대책을 "
+        "답하기 전에 호출한다. 문서가 영어이므로 영문 핵심어(soft error, alpha particle, MSL, "
+        "delamination 등)를 함께 넣으면 더 잘 찾는다. 청크 내용과 출처(문서명·쪽)를 근거로 "
+        "답하고, 결과가 관련 없거나 비어 있으면 문서에 근거가 없다고 답한다."
     ),
     "parameters": {
         "type": "object",
         "properties": {
             "query": {
                 "type": "string",
-                "description": "찾을 반도체 관련 질문이나 핵심어. 예: 'SRAM 소프트 오류의 원인'",
+                "description": (
+                    "찾을 반도체 관련 질문이나 핵심어. 영문 용어를 섞으면 정확도가 오른다. "
+                    "예: 'SRAM 소프트 오류 원인 alpha particle neutron', "
+                    "'MSL 시험 후 delamination 완화 방법', '공정 변경 관리 process change notification'"
+                ),
             },
         },
         "required": ["query"],
