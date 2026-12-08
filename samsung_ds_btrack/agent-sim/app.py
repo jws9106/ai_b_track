@@ -72,7 +72,8 @@ def state():
             "params": param_names(e),
             "source": e.get("source", ""),
         } for e in entries],
-        "context_window": CONTEXT_METER.prepare(runner.system_prompt(), registry.declarations(entries)),
+        "context_window": CONTEXT_METER.prepare(runner.system_prompt(), registry.declarations(entries),
+                                                tools.context_items()),
         "prompt": runner.system_prompt(),
         "prompt_default": runner.DEFAULT_SYSTEM_PROMPT,
         "prompt_edited": os.path.exists(config.SYSTEM_PROMPT_PATH),
@@ -100,10 +101,12 @@ def handle_chat(payload):
     entries, _ = registry.build()
     if not entries:
         return {"ok": False, "message": "쓸 수 있는 도구가 없습니다."}
-    CONTEXT_METER.prepare(runner.system_prompt(), registry.declarations(entries))
+    memo_context = tools.context_items()         # 메모 전체를 Context로 함께 보낸다
+    CONTEXT_METER.prepare(runner.system_prompt(), registry.declarations(entries), memo_context)
     failed = True
     try:
-        out = runner.run(message, entries, trace=True, on_context=CONTEXT_METER.update)
+        out = runner.run(message, entries, history=memo_context, trace=True,
+                         on_context=CONTEXT_METER.update)
         failed = False
     except llm.QuotaExceeded:
         return {"ok": False, "message": "잠시 후 다시 시도해 주세요 (약 1분)."}

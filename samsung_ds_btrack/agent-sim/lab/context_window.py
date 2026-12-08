@@ -56,13 +56,15 @@ class Meter:
         self._signature = None
         self._value = measure("", [], [])
 
-    def prepare(self, prompt, declarations):
+    def prepare(self, prompt, declarations, items=None):
+        """요청 전 추정. items는 사용자 메시지보다 먼저 들어갈 고정 Context(메모 전체 등)."""
+        items = list(items or [])
         signature = json.dumps([config.GEN_MODEL, config.CONTEXT_WINDOW_TOKENS,
-                                prompt, declarations], ensure_ascii=False, sort_keys=True)
+                                prompt, declarations, items], ensure_ascii=False, sort_keys=True)
         with self._lock:
             if signature != self._signature:
                 self._signature = signature
-                self._value = measure(prompt, [], declarations)
+                self._value = measure(prompt, items, declarations)
             return copy.deepcopy(self._value)
 
     def update(self, prompt, items, declarations, **kwargs):

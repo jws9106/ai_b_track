@@ -16,6 +16,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -146,10 +147,19 @@ def _resolve_command(command):
     """설정의 python / python3는 지금 앱을 실행 중인 파이썬으로 해석한다.
 
     (설정 파일 본문은 그대로 두고, py 런처만 있는 PC에서도 서버가 뜨게 한다.)
+
+    Windows의 npx·npm은 실제 실행 파일이 npx.cmd라서, Popen에 "npx"를 그대로 주면
+    찾지 못한다. 같은 폴더에 확장자 없는 npx(bash 스크립트)도 있어 shutil.which("npx")는
+    그쪽을 고르므로(WinError 193), 확장자를 붙여 실행 가능한 파일만 찾는다.
     """
     base = os.path.basename(command).lower()
     if base in ("python", "python3", "python.exe", "python3.exe", "py", "py.exe"):
         return sys.executable
+    if os.name == "nt" and not os.path.splitext(command)[1]:
+        for ext in (".exe", ".cmd", ".bat"):
+            found = shutil.which(command + ext)
+            if found:
+                return found
     return command
 
 

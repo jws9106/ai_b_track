@@ -36,7 +36,7 @@ const percentText = (n) => n > 0 && n < 0.01 ? "<0.01" : n.toFixed(2);
 const contextParts = [
   ["instructions", "Instructions", "contextInstructions", "legendInstructions", "시스템 프롬프트 / 역할 지침"],
   ["tools", "Tools", "contextTools", "legendTools", "도구 name · description · parameters 명세 (연결된 MCP 포함)"],
-  ["context", "Context", "contextHistory", "legendContext", "이번 요청의 메시지 · 응답 · 도구 호출 · 실행 결과"],
+  ["context", "Context", "contextHistory", "legendContext", "메모 전체(참고 자료) · 이번 요청의 메시지 · 응답 · 도구 호출 · 실행 결과"],
 ];
 function drawContext(c) {
   if (!c) return;
