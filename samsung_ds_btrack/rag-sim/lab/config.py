@@ -35,11 +35,39 @@ STRATEGIES = {
     "fixed": "고정 길이",
     "structure": "구조 경계",
     "paragraph": "문단",
+    "semantic": "의미 기반",
 }
+
+# 의미 기반 청킹: 이웃 문장 유사도가 전체 유사도의 하위 몇 % 지점보다 낮으면 경계로 삼는다
+SEMANTIC_PERCENTILE = 20
+# 문장 임베딩에 보내는 최대 글자 수. 마침표 없이 긴 표·목차 덩어리가 한도를 넘지 않게 한다
+SEMANTIC_EMBED_CHARS = 2000
+# 의미 기반 청킹의 문장 유사도 기록(임베딩 화면의 그래프용). 문서마다 JSON 하나
+PROFILE_DIR = os.path.join(DATA_DIR, "semantic_profiles")
 
 # ── 검색 ────────────────────────────────────────────────────────────
 TOP_K_DEFAULT = 5
 TOP_K_MAX = 20
+
+# BM25 키워드 검색. k1은 같은 단어가 반복될 때 점수가 포화되는 정도,
+# b는 청크 길이 보정의 세기(0이면 보정 없음, 1이면 완전 보정)
+BM25_K1 = 1.5
+BM25_B = 0.75
+
+# 하이브리드 검색(RRF). RRF_K가 클수록 1위와 아래 순위의 점수 차가 줄어든다(관례값 60).
+# 두 방식에서 각각 이만큼(K보다 작으면 K) 후보를 꺼내 순위를 합친다.
+RRF_K = 60
+HYBRID_CANDIDATES = 20
+
+# HyDE: 검색 전에 GEN_MODEL로 만드는 영문 가상 답변의 최대 출력 토큰
+HYDE_MAX_TOKENS = 300
+
+# 재정렬: 벡터 검색 후보마다 Decisions API로 "질문에 답할 근거인가"를 판정하고 그 확률로 다시 줄 세운다
+DECISIONS_MODEL = "gpt-6-luna"
+RERANK_CANDIDATES_DEFAULT = 20
+RERANK_CANDIDATES_MAX = 50
+RERANK_THRESHOLD_DEFAULT = 0.5       # 이 확률 이상인 청크만 답변 근거로 쓴다
+RERANK_WORKERS = 5                   # Decisions 동시 호출 수
 
 
 def api_key():

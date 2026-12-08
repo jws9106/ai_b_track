@@ -4,11 +4,12 @@
   fixed      길이만 기준으로 자른다. 문서 구조를 고려하지 않는다.
   structure  절 번호나 제목 줄을 경계로 삼는다. 구획이 뚜렷한 문서에 적합하다.
   paragraph  빈 줄로 나뉜 문단을 최소 단위로 삼는다. 문단 중간을 자르지 않는다.
+  semantic   이웃 문장의 임베딩 유사도가 크게 떨어지는 곳에서 자른다. 임베딩 API를 호출한다.
 """
 
 import re
 
-from . import config, parsing
+from . import config, highlight, llm, parsing
 
 # "2.2.1", "제10조", "Section 4", "4.1 Title" 같은 구획 시작 줄
 _HEADING = re.compile(
@@ -137,18 +138,97 @@ def chunk_paragraph(doc, size):
     return out
 
 
+def _percentile(values, p):
+    """선형 보간 백분위수. p=20이면 하위 20% 지점."""
+    s = sorted(values)
+    k = (len(s) - 1) * p / 100.0
+    f = int(k)
+    c = min(f + 1, len(s) - 1)
+    return s[f] + (s[c] - s[f]) * (k - f)
+
+
+def chunk_semantic(doc, size, on_progress=None):
+    """의미 기반. 이웃 문장끼리 유사도가 크게 떨어지는 곳에서 자른다. → (청크, 기록)
+
+    1. 문서 전체를 문장으로 자르고 문장마다 임베딩한다.
+    2. 문장 i와 i+1의 코사인 유사도를 차례로 잰다.
+    3. 유사도가 전체의 하위 SEMANTIC_PERCENTILE% 지점보다 낮은 곳을 경계로 삼는다.
+    길이 상한(size)은 그대로 지킨다. 문장을 더 담으면 상한을 넘을 때도 끊고,
+    이 경계는 "size"로 따로 표시한다. 상한보다 긴 문장 하나는 길이 기준으로 다시 나눈다.
+
+    기록에는 임베딩 화면의 그래프가 쓰는 유사도·임계값·경계 위치가 담긴다.
+    """
+    pages, text = doc["pages"], doc["text"]
+    if not text.strip():
+        return [], None
+    sents = highlight.split_sentences(text)
+    vecs = llm.embed_many(
+        [s.strip()[:config.SEMANTIC_EMBED_CHARS] or " " for s in sents], on_progress)
+    sims = [highlight.cosine(vecs[i], vecs[i + 1]) for i in range(len(sents) - 1)]
+    threshold = _percentile(sims, config.SEMANTIC_PERCENTILE) if sims else None
+
+    out, breaks, chunk_of = [], [], []
+    buf, buf_start, pos, force = "", 0, 0, False
+
+    def flush():
+        if buf.strip():
+            out.append(_mk(buf, buf_start, pages, len(out), "semantic"))
+
+    for i, s in enumerate(sents):
+        if i > 0:
+            kind = ("semantic" if sims[i - 1] < threshold else
+                    "size" if force or len(buf) + len(s) > size else None)
+            if kind:
+                flush()
+                buf = ""
+                breaks.append({"after": i - 1, "kind": kind})
+        force = False
+        chunk_of.append(len(out))
+        if len(s) > size:                      # 문장 하나가 상한을 넘으면 길이로 나눈다
+            for piece, off in _split_long(s, pos, size):
+                if piece.strip():
+                    out.append(_mk(piece, off, pages, len(out), "semantic"))
+            force = True
+        else:
+            if not buf:
+                buf_start = pos
+            buf += s
+        pos += len(s)
+    flush()
+
+    profile = {
+        "percentile": config.SEMANTIC_PERCENTILE,
+        "threshold": round(threshold, 4) if threshold is not None else None,
+        "size": size,
+        "n_sentences": len(sents),
+        "sims": [round(x, 4) for x in sims],
+        "breaks": breaks,
+        "chunk_of": chunk_of,
+        "snippets": [" ".join(s.split())[:90] for s in sents],
+    }
+    return out, profile
+
+
 _FN = {"fixed": chunk_fixed, "structure": chunk_structure, "paragraph": chunk_paragraph}
 
 
-def chunk(doc, strategy, size=None):
-    if strategy not in _FN:
+def chunk_with_profile(doc, strategy, size=None, on_progress=None):
+    """→ (청크, 기록). 기록은 의미 기반 전략에만 있고 나머지는 None."""
+    if strategy not in _FN and strategy != "semantic":
         raise ValueError("지원하지 않는 전략: %s" % strategy)
     size = int(size or config.CHUNK_SIZE_DEFAULT)
     size = max(config.CHUNK_SIZE_MIN, min(config.CHUNK_SIZE_MAX, size))
-    chunks = _FN[strategy](doc, size)
+    if strategy == "semantic":
+        chunks, profile = chunk_semantic(doc, size, on_progress)
+    else:
+        chunks, profile = _FN[strategy](doc, size), None
     for i, c in enumerate(chunks):             # 번호를 다시 매긴다
         c["index"] = i
-    return chunks
+    return chunks, profile
+
+
+def chunk(doc, strategy, size=None):
+    return chunk_with_profile(doc, strategy, size)[0]
 
 
 def summarize(chunks):

@@ -17,7 +17,11 @@ TIMEOUT = 60
 
 
 class LLMError(Exception):
-    pass
+    """kind: no_key · http_error · network_error. 재정렬 화면이 실패 종류를 구분해 보여 준다."""
+
+    def __init__(self, message, kind="error"):
+        super().__init__(message)
+        self.kind = kind
 
 
 # 모델이 temperature를 거부하면(400) 그 뒤로는 보내지 않는다.
@@ -50,7 +54,7 @@ def _explain(code, raw):
 def _post(path, payload, retries=2):
     key = config.api_key()
     if not key:
-        raise LLMError("OPENAI_API_KEY가 없습니다. .env 파일을 확인하세요.")
+        raise LLMError("OPENAI_API_KEY가 없습니다. .env 파일을 확인하세요.", "no_key")
     url = "%s/%s" % (BASE, path)
     body = json.dumps(payload).encode("utf-8")
     last = None
@@ -63,7 +67,7 @@ def _post(path, payload, retries=2):
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             raw = e.read().decode("utf-8", "replace")
-            last = LLMError(_explain(e.code, raw))
+            last = LLMError(_explain(e.code, raw), "http_error")
             # 429(한도)와 5xx는 잠시 기다렸다가 다시 시도한다
             if e.code in (429, 500, 502, 503, 504) and attempt < retries:
                 time.sleep(2 ** attempt)
@@ -71,7 +75,8 @@ def _post(path, payload, retries=2):
             raise last
         except (urllib.error.URLError, OSError) as e:
             # 연결 실패(URLError)와 응답 대기 중 끊김(TimeoutError) 둘 다 여기로 온다.
-            last = LLMError("네트워크 실패 — %s" % (getattr(e, "reason", None) or e.__class__.__name__))
+            last = LLMError("네트워크 실패 — %s" % (getattr(e, "reason", None) or e.__class__.__name__),
+                            "network_error")
             if attempt < retries:
                 time.sleep(2 ** attempt)
                 continue
@@ -106,8 +111,23 @@ def embed_one(text):
     return embed_many([text])[0]
 
 
-def generate(prompt, max_tokens=None):
-    """프롬프트 하나 → 답변 문자열. RAG의 마지막 단계인 생성에 쓴다."""
+def decide(input_text, questions):
+    """Decisions API. 판정할 글 하나와 질문 목록 → 응답 JSON 그대로.
+
+    응답의 answers 해석(확률·거부·형식 오류)은 호출한 쪽이 한다.
+    """
+    return _post("decisions", {
+        "model": config.DECISIONS_MODEL,
+        "input": input_text,
+        "questions": questions,
+    })
+
+
+def generate(prompt, max_tokens=None, instructions=None):
+    """프롬프트 하나 → 답변 문자열. RAG의 마지막 단계인 생성에 쓴다.
+
+    instructions는 시스템 지시로 들어간다. 출력 언어처럼 반드시 지켜야 하는 규칙에 쓴다.
+    """
     payload = {
         "model": config.GEN_MODEL,
         "input": prompt,
@@ -115,6 +135,8 @@ def generate(prompt, max_tokens=None):
         "reasoning": {"effort": "none"},   # 추론 토큰 없이 곧바로 답한다
         "store": False,
     }
+    if instructions:
+        payload["instructions"] = instructions
     if _STATE["temperature_ok"]:
         payload["temperature"] = 0
     try:

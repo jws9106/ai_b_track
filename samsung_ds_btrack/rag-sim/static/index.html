@@ -17,6 +17,7 @@
         <button class="tab" data-pane="p2"><b>②</b> 청킹</button>
         <button class="tab" data-pane="p3"><b>③</b> 임베딩</button>
         <button class="tab" data-pane="p4"><b>④</b> 검색</button>
+        <button class="tab" data-pane="p5"><b>⑤</b> 재정렬</button>
       </nav>
     </div>
   </div>
@@ -89,6 +90,7 @@
     <label><input type="radio" name="strategy" value="fixed" checked> 고정 길이</label>
     <label><input type="radio" name="strategy" value="structure"> 구조 경계</label>
     <label><input type="radio" name="strategy" value="paragraph"> 문단</label>
+    <label title="문장마다 임베딩해 이웃 문장 유사도가 하위 20% 지점보다 낮은 곳에서 자릅니다. 임베딩 API를 호출합니다."><input type="radio" name="strategy" value="semantic"> 의미 기반</label>
     <span class="sep"></span>
     <label>길이 <input type="number" id="size" value="500" min="100" max="2000" step="50"></label>
     <button id="btn-chunk" class="primary">미리보기</button>
@@ -125,6 +127,7 @@
     <span class="selection-label">선택한 문서의 DB 기록</span>
     <h3 id="stored-title"></h3>
     <p class="hint">데이터베이스에 저장된 청크 원문, 메타데이터와 벡터입니다. 숫자 배열은 청크별로 펼쳐 확인할 수 있습니다.</p>
+    <div id="semantic-chart" class="semantic-chart hidden"></div>
     <div id="stored-records" class="chunks"></div>
     <button id="stored-more" class="hidden">더 보기</button>
   </section>
@@ -152,15 +155,68 @@
 
   <div class="row controls">
     <input type="text" id="query" placeholder="질문을 입력하세요" autocomplete="off">
+    <label title="하이브리드: 벡터와 BM25의 순위를 RRF로 합침 · 벡터: 질문과 의미가 가까운 청크 · BM25: 질문 단어가 많이 겹치는 청크">방식
+      <select id="mode">
+        <option value="hybrid" selected>하이브리드 (RRF)</option>
+        <option value="vector">벡터 (임베딩)</option>
+        <option value="bm25">BM25 (키워드)</option>
+      </select></label>
     <label>K <input type="number" id="k" value="5" min="1" max="20"></label>
+    <label class="toggle" title="검색 전에 질문에 대한 영문 가상 답변을 만들어 그 답변으로 검색합니다. 생성 모델을 한 번 더 호출합니다."><input type="checkbox" id="hyde"> HyDE</label>
     <label class="toggle"><input type="checkbox" id="gen"> 답변 생성</label>
+    <label class="toggle" title="근거 청크를 문장 단위로 임베딩해 질문과 가장 가까운 문장을 노란색으로 표시합니다"><input type="checkbox" id="hl" checked> 문장 하이라이트</label>
     <button id="btn-search" class="primary">검색</button>
     <span id="search-msg" class="msg"></span>
   </div>
 
   <div id="answer" class="answer hidden"></div>
+  <div id="hyde-box" class="hyde hidden"></div>
   <div id="query-vec" class="vec hidden"></div>
   <div id="hits" class="chunks"></div>
+</section>
+
+<!-- ⑤ 재정렬 ----------------------------------------------------- -->
+<section id="p5" class="pane">
+  <h2>재정렬 <span class="sub">벡터 검색 후보마다 판정 모델에게 "질문에 답할 근거인가"를 묻고, 그 확률 순으로 다시 줄 세웁니다.</span></h2>
+
+  <ol class="substeps">
+    <li>벡터 검색으로 후보를 꺼낸다</li>
+    <li>후보마다 근거인지 판정해 확률을 받는다 (Decisions API)</li>
+    <li>확률 순으로 다시 줄 세운다</li>
+    <li>기준값 이상인 근거로만 답한다</li>
+  </ol>
+
+  <div id="p5-need" class="need hidden">먼저 ③에서 적재해 주세요.</div>
+
+  <div class="row controls">
+    <input type="text" id="rr-query" placeholder="질문을 입력하세요" autocomplete="off">
+    <label title="벡터 검색에서 꺼내 판정할 후보 수(1~50). 후보마다 Decisions API를 한 번 호출합니다.">후보 수 <input type="number" id="rr-n" value="20" min="1" max="50"></label>
+    <label title="답변 하나에 쓸 근거 청크 수">근거 K <input type="number" id="rr-k" value="5" min="1" max="20"></label>
+    <label class="toggle"><input type="checkbox" id="rr-answer" checked> 답변 비교</label>
+    <button id="btn-rerank" class="primary">재정렬</button>
+    <span id="rr-msg" class="msg"></span>
+  </div>
+  <div class="row rr-threshold">
+    <label for="rr-th">점수 기준값</label>
+    <input type="range" id="rr-th" min="0" max="1" step="0.05" value="0.5">
+    <input type="number" id="rr-th-num" min="0" max="1" step="0.05" value="0.5" aria-label="점수 기준값">
+    <span id="rr-th-info" class="hint">판정 확률이 기준값 이상인 청크만 답변 근거로 씁니다.</span>
+    <button id="btn-rr-answer" class="hidden">이 기준값으로 답변 다시 만들기</button>
+  </div>
+
+  <div id="rr-summary" class="cards hidden"></div>
+  <h3 id="rr-answers-label" class="section-label hidden">답변 비교 <span>같은 후보에서 근거를 고르는 방식만 다릅니다.</span></h3>
+  <div id="rr-answers" class="rr-answers hidden"></div>
+  <div id="rr-grid" class="rr-grid hidden">
+    <div class="rr-before">
+      <h3 class="section-label">벡터 검색 <span>재정렬 전</span></h3>
+      <ol id="rr-before-list"></ol>
+    </div>
+    <div class="rr-after">
+      <h3 class="section-label">재정렬 후 <span>판정 확률 순 · 순위 변동</span></h3>
+      <div id="rr-after-list" class="chunks"></div>
+    </div>
+  </div>
 </section>
 
 </main>

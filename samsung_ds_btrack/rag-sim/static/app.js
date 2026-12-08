@@ -39,6 +39,7 @@ function gate() {
   $("#p2-need").classList.toggle("hidden", HAVE.doc);
   $("#p3-need").classList.toggle("hidden", HAVE.chunks > 0);
   $("#p4-need").classList.toggle("hidden", HAVE.store > 0);
+  $("#p5-need").classList.toggle("hidden", HAVE.store > 0);
   $$(".tab").forEach((t) => {
     const done = (t.dataset.pane === "p1" && HAVE.doc)
       || (t.dataset.pane === "p2" && HAVE.chunks > 0)
@@ -201,18 +202,44 @@ $("#page-prev").onclick = () => { if (PAGE > 1) { PAGE--; loadPage(); } };
 $("#page-next").onclick = () => { if (PAGE < NPAGES) { PAGE++; loadPage(); } };
 
 // ── ② 청킹 ──────────────────────────────────────────────────────
+// 문장 조각을 이어 그리고, 질문과 가장 가까운 조각만 <mark>로 감싼다.
+// 조각 앞뒤 공백은 강조 밖에 둔다. 조각을 이어 붙이면 청크 원문과 같다.
+function highlightedBody(sentences, best) {
+  const body = el("div", "body");
+  sentences.forEach((s, i) => {
+    if (i !== best) { body.appendChild(document.createTextNode(s.text)); return; }
+    const [, pre, core, post] = s.text.match(/^(\s*)([\s\S]*?)(\s*)$/);
+    if (pre) body.appendChild(document.createTextNode(pre));
+    const mark = el("mark", "hl", core);
+    mark.title = "질문과 가장 가까운 문장 · 유사도 " + s.score;
+    body.appendChild(mark);
+    if (post) body.appendChild(document.createTextNode(post));
+  });
+  return body;
+}
+
 function chunkNode(c, extra) {
   const n = el("div", "chunk");
   const meta = el("div", "meta");
   if (extra && extra.rank !== undefined) meta.appendChild(el("span", "no", extra.rank + "위"));
   meta.appendChild(el("span", "no", "#" + (c.chunk_index ?? c.index)));
   if (extra && extra.score !== undefined)
-    meta.appendChild(el("span", "score", "유사도 " + extra.score));
+    meta.appendChild(el("span", "score", (extra.scoreLabel || "유사도") + " " + extra.score));
+  if (c.vector_rank !== undefined) {           // 하이브리드: 두 방식에서의 순위
+    meta.appendChild(el("span", null, c.vector_rank
+      ? "벡터 " + c.vector_rank + "위 (" + c.vector_score + ")" : "벡터 후보 밖"));
+    meta.appendChild(el("span", null, c.bm25_rank
+      ? "BM25 " + c.bm25_rank + "위 (" + c.bm25_score + ")" : "BM25 후보 밖"));
+  }
+  if (c.matched && c.matched.length)
+    meta.appendChild(el("span", null, "일치 단어: " + c.matched.join(", ")));
   meta.appendChild(el("span", null, (c.n_chars ?? c.text.length) + "자"));
   if (c.page) meta.appendChild(el("span", null, c.page + "쪽"));
   if (c.document) meta.appendChild(el("span", null, c.document));
+  const hl = c.sentences && c.best !== null && c.best !== undefined ? c.sentences[c.best] : null;
+  if (hl) meta.appendChild(el("span", "hl-score", "최근접 문장 유사도 " + hl.score));
   n.appendChild(meta);
-  n.appendChild(el("div", "body", c.text));
+  n.appendChild(hl ? highlightedBody(c.sentences, c.best) : el("div", "body", c.text));
   const toggle = el("button", "chunk-toggle", "원문 펼치기");
   toggle.setAttribute("aria-expanded", "false");
   const toggleBody = () => {
@@ -225,6 +252,8 @@ function chunkNode(c, extra) {
   n.onclick = (event) => {
     if (!event.target.closest("button, details")) toggleBody();
   };
+  // 강조한 문장이 접힌 두 줄 밖에 있을 수 있으므로 펼친 상태로 보여 준다
+  if (hl) toggleBody();
   return n;
 }
 
@@ -253,7 +282,8 @@ $("#btn-chunk").onclick = async () => {
   const revision = DOCUMENT_REVISION;
   const strategy = document.querySelector("input[name=strategy]:checked").value;
   const size = Number($("#size").value) || 500;
-  msg("#chunk-msg", "자르는 중…");
+  msg("#chunk-msg", strategy === "semantic"
+    ? "문장마다 임베딩해 경계를 찾는 중… (임베딩 API 호출)" : "자르는 중…");
   try {
     const d = await api("/api/chunk", {
       method: "POST",
@@ -276,6 +306,146 @@ $("#btn-chunk").onclick = async () => {
     msg("#chunk-msg", "청크 " + d.summary.count + "개 — ③ 임베딩으로 넘어가세요", "ok");
   } catch (e) { msg("#chunk-msg", e.message, "err"); }
 };
+
+// ── ③ 의미 기반 청킹 그래프 ─────────────────────────────────────
+// 가로축은 문장 경계(문장 i와 i+1 사이), 세로축은 두 문장의 임베딩 유사도다.
+// 점선은 하위 20% 임계값, 세로선은 청크가 나뉜 곳이다.
+const SVG_NS = "http://www.w3.org/2000/svg";
+const svgEl = (t, attrs) => {
+  const n = document.createElementNS(SVG_NS, t);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  return n;
+};
+const BREAK_LABEL = { semantic: "의미 경계", size: "길이 상한 경계" };
+let SEMANTIC_PROFILE = null;
+
+function drawSemanticChart(box, p) {
+  SEMANTIC_PROFILE = p;
+  box.innerHTML = "";
+  if (!p || !p.sims || !p.sims.length) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+
+  const sims = p.sims, n = sims.length;
+  const nSem = p.breaks.filter((b) => b.kind === "semantic").length;
+  const nCap = p.breaks.length - nSem;
+  const breakAt = new Map(p.breaks.map((b) => [b.after, b.kind]));
+  const summary = "문장 " + nf(p.n_sentences) + "개 · 하위 " + p.percentile + "% 임계값 "
+    + p.threshold + " · 의미 경계 " + nf(nSem) + "곳 · 길이 상한(" + nf(p.size) + "자) 경계 " + nf(nCap) + "곳";
+
+  const head = el("div", "chart-head");
+  head.appendChild(el("strong", null, "이웃 문장 유사도와 청크 경계"));
+  head.appendChild(el("span", "hint", summary));
+  box.appendChild(head);
+
+  const legend = el("div", "chart-legend");
+  [["line", "이웃 문장 유사도"], ["thr", "임계값 (하위 " + p.percentile + "%)"],
+   ["sem", "의미 경계"], ["cap", "길이 상한 경계"]].forEach(([k, label]) => {
+    const item = el("span");
+    item.appendChild(el("i", "sw sw-" + k));
+    item.appendChild(document.createTextNode(label));
+    legend.appendChild(item);
+  });
+  box.appendChild(legend);
+
+  const W = Math.max(480, box.clientWidth), H = 240;
+  const m = { l: 44, r: 16, t: 12, b: 28 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  let lo = sims.reduce((a, v) => Math.min(a, v), Infinity);
+  let hi = sims.reduce((a, v) => Math.max(a, v), -Infinity);
+  lo = Math.floor(lo * 10) / 10;
+  hi = Math.min(1, Math.ceil(hi * 10) / 10);
+  if (hi <= lo) hi = lo + 0.1;
+  const x = (i) => m.l + (n === 1 ? pw / 2 : (i / (n - 1)) * pw);
+  const y = (v) => m.t + ((hi - v) / (hi - lo)) * ph;
+
+  const svg = svgEl("svg", { width: W, height: H, viewBox: "0 0 " + W + " " + H,
+    role: "img", "aria-label": "이웃 문장 유사도 선 그래프. " + summary });
+  for (let k = 0; k <= 4; k++) {
+    const v = lo + ((hi - lo) * k) / 4, yy = y(v);
+    svg.appendChild(svgEl("line", { x1: m.l, x2: W - m.r, y1: yy, y2: yy, class: "grid" }));
+    const t = svgEl("text", { x: m.l - 6, y: yy + 4, class: "tick", "text-anchor": "end" });
+    t.textContent = v.toFixed(2);
+    svg.appendChild(t);
+  }
+  for (let k = 0; k <= 4; k++) {
+    const i = Math.round(((n - 1) * k) / 4);
+    const t = svgEl("text", { x: x(i), y: H - 8, class: "tick",
+      "text-anchor": k === 0 ? "start" : k === 4 ? "end" : "middle" });
+    t.textContent = "문장 " + nf(i + 1);
+    svg.appendChild(t);
+  }
+  p.breaks.forEach((b) => svg.appendChild(svgEl("line", {
+    x1: x(b.after), x2: x(b.after), y1: m.t, y2: m.t + ph,
+    class: b.kind === "semantic" ? "brk-sem" : "brk-cap" })));
+  let d = "";
+  sims.forEach((v, i) => { d += (i ? "L" : "M") + x(i).toFixed(1) + "," + y(v).toFixed(1); });
+  svg.appendChild(svgEl("path", { d, class: "sim-line" }));
+  if (p.threshold !== null && p.threshold !== undefined) {
+    const ty = y(p.threshold);
+    svg.appendChild(svgEl("line", { x1: m.l, x2: W - m.r, y1: ty, y2: ty, class: "thr" }));
+  }
+
+  // 마우스를 올린 경계의 유사도·청크 번호·앞뒤 문장을 보여 준다
+  const cross = svgEl("line", { y1: m.t, y2: m.t + ph, class: "cross", visibility: "hidden" });
+  const dot = svgEl("circle", { r: 4, class: "dot", visibility: "hidden" });
+  const hit = svgEl("rect", { x: m.l, y: m.t, width: pw, height: ph, fill: "transparent" });
+  svg.append(cross, dot, hit);
+  const wrap = el("div", "chart-wrap");
+  const tip = el("div", "chart-tip hidden");
+  wrap.append(svg, tip);
+  box.appendChild(wrap);
+
+  hit.addEventListener("mousemove", (ev) => {
+    const px = ev.clientX - svg.getBoundingClientRect().left;
+    const i = Math.max(0, Math.min(n - 1, Math.round(((px - m.l) / pw) * (n - 1))));
+    const cx = x(i), cy = y(sims[i]);
+    cross.setAttribute("x1", cx); cross.setAttribute("x2", cx);
+    dot.setAttribute("cx", cx); dot.setAttribute("cy", cy);
+    cross.setAttribute("visibility", "visible"); dot.setAttribute("visibility", "visible");
+    tip.innerHTML = "";
+    tip.appendChild(el("strong", null, "문장 " + nf(i + 1) + " → " + nf(i + 2)
+      + " · 유사도 " + sims[i].toFixed(3)));
+    const kind = breakAt.get(i);
+    tip.appendChild(el("div", kind ? "tip-break" : "hint", kind
+      ? BREAK_LABEL[kind] + " · 청크 #" + p.chunk_of[i] + " | #" + p.chunk_of[i + 1]
+      : "청크 #" + p.chunk_of[i] + " 안"));
+    tip.appendChild(el("div", "tip-sent", "① " + p.snippets[i]));
+    tip.appendChild(el("div", "tip-sent", "② " + p.snippets[i + 1]));
+    tip.classList.remove("hidden");
+    const left = cx + 14 + 280 > W ? cx - 14 - 280 : cx + 14;
+    tip.style.left = Math.max(0, left) + "px";
+  });
+  hit.addEventListener("mouseleave", () => {
+    tip.classList.add("hidden");
+    cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden");
+  });
+
+  // 표로 보기: 그래프를 읽기 어려울 때 경계 위치를 숫자로 확인한다
+  const det = el("details", "chart-table");
+  det.appendChild(el("summary", null, "경계 목록 표로 보기 (" + nf(p.breaks.length) + "곳)"));
+  const t = el("table", "document-table");
+  const hr = el("tr");
+  ["경계 (문장)", "종류", "유사도", "청크"].forEach((h) => hr.appendChild(el("th", null, h)));
+  const thead = el("thead"); thead.appendChild(hr); t.appendChild(thead);
+  const tb = el("tbody");
+  p.breaks.forEach((b) => {
+    const tr = el("tr");
+    tr.appendChild(el("td", null, nf(b.after + 1) + " → " + nf(b.after + 2)));
+    tr.appendChild(el("td", null, BREAK_LABEL[b.kind]));
+    tr.appendChild(el("td", null, sims[b.after].toFixed(3)));
+    tr.appendChild(el("td", null, "#" + p.chunk_of[b.after] + " | #" + p.chunk_of[b.after + 1]));
+    tb.appendChild(tr);
+  });
+  t.appendChild(tb); det.appendChild(t); box.appendChild(det);
+}
+
+let SEMANTIC_RESIZE = 0;
+window.addEventListener("resize", () => {
+  clearTimeout(SEMANTIC_RESIZE);
+  SEMANTIC_RESIZE = setTimeout(() => {
+    if (SEMANTIC_PROFILE) drawSemanticChart($("#semantic-chart"), SEMANTIC_PROFILE);
+  }, 150);
+});
 
 // ── ③ 임베딩 ────────────────────────────────────────────────────
 function showStore(s) {
@@ -326,6 +496,7 @@ function clearStoredDocument() {
   SELECTED_DOCUMENT = null; STORE_REQUEST++;
   $("#stored-document").classList.add("hidden");
   $("#stored-records").innerHTML = "";
+  drawSemanticChart($("#semantic-chart"), null);
   $("#peek-out").classList.add("hidden");
   $("#peek-document").textContent = "문서 목록에서 조회할 문서를 선택하세요.";
 }
@@ -335,6 +506,7 @@ async function selectStoredDocument(name, more = false) {
   if (!more) {
     SELECTED_DOCUMENT = name; STORED_OFFSET = 0;
     $("#stored-records").innerHTML = "";
+    drawSemanticChart($("#semantic-chart"), null);
     $("#peek-out").classList.add("hidden");
     $("#peek-idx").value = 0;
   }
@@ -354,6 +526,7 @@ async function selectStoredDocument(name, more = false) {
     });
     if (request !== STORE_REQUEST) return;
     $("#stored-title").textContent = name + " · " + nf(d.total) + "개 청크";
+    if (!more) drawSemanticChart($("#semantic-chart"), d.profile);
     d.records.forEach(r => {
       const card = chunkNode({ ...r, document: null });
       card.querySelector(".meta").appendChild(el("span", null, STRATEGY_LABELS[r.strategy] || r.strategy));
@@ -388,7 +561,9 @@ async function deleteStoredDocument(d, button) {
     });
     showStore(result.status);
     $("#hits").innerHTML = "";
+    clearRerank();
     $("#answer").classList.add("hidden");
+    $("#hyde-box").classList.add("hidden");
     $("#query-vec").classList.add("hidden");
     msg("#embed-msg", d.document + " · " + result.deleted + "개 청크 삭제 완료", "ok");
   } catch (e) { msg("#embed-msg", e.message, "err"); }
@@ -413,7 +588,9 @@ $("#btn-reset").onclick = async () => {
     clearStoredDocument();
     showStore(d.status);
     $("#hits").innerHTML = "";
+    clearRerank();
     $("#answer").classList.add("hidden");
+    $("#hyde-box").classList.add("hidden");
     $("#query-vec").classList.add("hidden");
     msg("#embed-msg", "데이터베이스를 비웠습니다", "ok");
   } catch (e) { msg("#embed-msg", e.message, "err"); }
@@ -441,14 +618,19 @@ async function search() {
   const query = $("#query").value.trim();
   const k = Number($("#k").value) || 5;
   const wantAnswer = $("#gen").checked;
+  const wantHighlight = $("#hl").checked;
+  const mode = $("#mode").value;
+  const wantHyde = $("#hyde").checked;
   if (!query) return msg("#search-msg", "질문을 입력하세요", "err");
-  msg("#search-msg", wantAnswer ? "검색하고 답을 만드는 중…" : "검색 중…");
+  msg("#search-msg", (wantHyde ? "영문 가상 답변을 만들고 " : "")
+    + (wantAnswer ? "검색하고 답을 만드는 중…" : "검색 중…"));
   $("#answer").classList.add("hidden");
+  $("#hyde-box").classList.add("hidden");
   try {
     const d = await api("/api/search", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query, k, answer: wantAnswer }),
+      body: JSON.stringify({ query, k, mode, hyde: wantHyde, answer: wantAnswer, highlight: wantHighlight }),
     });
 
     if (d.answer) {
@@ -466,16 +648,44 @@ async function search() {
 
     const v = $("#query-vec");
     v.classList.remove("hidden");
-    v.textContent = "질문 벡터 " + d.dim + "차원 중 앞 10개 — ["
-      + d.query_vector_head.join(", ") + ", …]";
+    if (d.hyde) {
+      const hb = $("#hyde-box");
+      hb.innerHTML = "";
+      const head = el("div", "head");
+      head.appendChild(el("span", null, "HyDE 가상 답변 (영문) · " + d.hyde.model));
+      head.appendChild(el("span", null, nf(d.hyde.text.length) + "자"));
+      head.appendChild(el("span", null, d.hyde.latency + "초"));
+      hb.appendChild(head);
+      hb.appendChild(el("div", "text", d.hyde.text));
+      hb.appendChild(el("p", "hint", "모델이 지어낸 문단이며 검색에만 씁니다. "
+        + "실제 근거는 아래 검색 결과이고, 답변 생성도 검색 결과만 사용합니다."));
+      hb.classList.remove("hidden");
+    }
+
+    const lines = [];
+    const MAX_TOKENS_SHOWN = 40;
+    if (d.query_vector_head)
+      lines.push((d.hyde ? "검색 벡터 (질문 + 가상 답변 평균) " : "질문 벡터 ") + d.dim
+        + "차원 중 앞 10개 — [" + d.query_vector_head.join(", ") + ", …]");
+    if (d.query_tokens)
+      lines.push("BM25 " + (d.hyde ? "질문 + 가상 답변" : "질문") + " 토큰 " + d.query_tokens.length + "개 — ["
+        + d.query_tokens.slice(0, MAX_TOKENS_SHOWN).join(", ")
+        + (d.query_tokens.length > MAX_TOKENS_SHOWN ? ", …" : "") + "]");
+    if (d.mode === "hybrid")
+      lines.push("하이브리드 — 두 방식에서 각각 " + d.candidates + "개 후보, RRF = Σ 1/(" + d.rrf_k + " + 순위)");
+    v.textContent = lines.join("\n");
     const box = $("#hits");
     box.innerHTML = "";
     if (!d.hits.length) {
-      box.appendChild(el("p", "hint", "데이터베이스가 비어 있습니다. ③에서 먼저 적재하세요."));
+      box.appendChild(el("p", "hint", d.mode === "bm25" && HAVE.store
+        ? "질문의 단어와 겹치는 청크가 없습니다. 다른 단어로 물어보거나 벡터 검색을 써 보세요."
+        : "데이터베이스가 비어 있습니다. ③에서 먼저 적재하세요."));
     } else {
-      d.hits.forEach((h) => box.appendChild(chunkNode(h, { rank: h.rank, score: h.score })));
+      const scoreLabel = { hybrid: "RRF", bm25: "BM25" }[d.mode] || "유사도";
+      d.hits.forEach((h) => box.appendChild(chunkNode(h, { rank: h.rank, score: h.score, scoreLabel })));
     }
-    msg("#search-msg", d.hits.length + "건", "ok");
+    if (d.highlight_error) msg("#search-msg", d.hits.length + "건 · 문장 하이라이트 실패 — " + d.highlight_error, "err");
+    else msg("#search-msg", d.hits.length + "건", "ok");
   } catch (e) { msg("#search-msg", e.message, "err"); }
 }
 
@@ -505,3 +715,185 @@ $("#query").addEventListener("keydown", (e) => { if (e.key === "Enter") search()
   } catch (e) { /* 서버가 막 시작했을 때는 조용히 넘어간다 */ }
   show("p1");
 })();
+
+// ── ⑤ 재정렬 ────────────────────────────────────────────────────
+// RR: 마지막 재정렬 결과. 기준값을 움직이면 서버를 다시 부르지 않고 이 결과로 다시 그린다.
+let RR = null, RR_ANSWER_TH = null, RR_ANSWER_K = null;
+const rrKey = (h) => h.document + "#" + h.chunk_index;
+
+function rrThreshold() {
+  const v = Number($("#rr-th-num").value);
+  return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5;
+}
+
+function clearRerank() {
+  RR = null; RR_ANSWER_TH = null;
+  ["#rr-summary", "#rr-grid", "#rr-answers", "#rr-answers-label", "#btn-rr-answer"]
+    .forEach((id) => $(id).classList.add("hidden"));
+  $("#rr-before-list").innerHTML = "";
+  $("#rr-after-list").innerHTML = "";
+  $("#rr-answers").innerHTML = "";
+}
+
+function rrPasses(r, th) { return r.status === "ok" && r.probability >= th; }
+
+function renderRerank() {
+  if (!RR) return;
+  const th = rrThreshold(), k = Number($("#rr-k").value) || 5;
+  const afterByKey = new Map(RR.after.map((r) => [rrKey(r), r]));
+  const passing = RR.after.filter((r) => rrPasses(r, th));
+
+  cards("#rr-summary", [
+    ["후보", nf(RR.candidates) + "개"],
+    ["판정 모델", RR.model],
+    ["기준값 " + th.toFixed(2) + " 이상", nf(passing.length) + "개", passing.length === 0],
+    ["판정 실패", nf(RR.failed) + "건", RR.failed > 0],
+    ["판정 시간", RR.latency + "초"],
+  ]);
+  $("#rr-th-info").textContent = passing.length
+    ? "기준값 이상 " + passing.length + "개 중 위에서 " + Math.min(k, passing.length) + "개를 답변 근거로 씁니다."
+    : "기준값 이상인 청크가 없습니다. 답변 대신 관련 근거가 없다고 알립니다.";
+
+  // 왼쪽: 벡터 검색 순위. 각 후보가 재정렬 후 몇 위로 갔는지 함께 적는다.
+  const left = $("#rr-before-list");
+  left.innerHTML = "";
+  RR.before.forEach((b) => {
+    const r = afterByKey.get(rrKey(b));
+    const li = el("li");
+    li.dataset.key = rrKey(b);
+    li.classList.toggle("pass", rrPasses(r, th));
+    const top = el("div", "top");
+    top.appendChild(el("span", "rk", b.rank));
+    top.appendChild(el("span", null, "#" + b.chunk_index));
+    top.appendChild(el("span", "sim", b.score.toFixed(3)));
+    top.appendChild(el("span", "to", "→ " + r.rank + "위"));
+    li.appendChild(top);
+    li.appendChild(el("div", "snip", b.text));
+    li.title = b.document + " · " + b.page + "쪽";
+    left.appendChild(li);
+  });
+
+  // 오른쪽: 재정렬 순서. 순위 변동·판정 확률·기준값 통과 여부를 붙인다.
+  const right = $("#rr-after-list");
+  right.innerHTML = "";
+  RR.after.forEach((r) => {
+    const card = chunkNode(r, { rank: r.rank, score: r.score, scoreLabel: "벡터 유사도" });
+    card.dataset.key = rrKey(r);
+    const line = el("div", "rr-line");
+    const delta = el("span", "delta " + (r.change > 0 ? "up" : r.change < 0 ? "down" : "same"),
+      r.change > 0 ? "▲ " + r.change : r.change < 0 ? "▼ " + (-r.change) : "– 0");
+    delta.title = "벡터 " + r.before_rank + "위 → 재정렬 " + r.rank + "위";
+    line.appendChild(delta);
+    line.appendChild(el("span", "hint", r.before_rank + "위 → " + r.rank + "위"));
+    if (r.status === "ok") {
+      const bar = el("span", "prob");
+      bar.setAttribute("role", "img");
+      bar.setAttribute("aria-label", "근거 확률 " + r.probability.toFixed(3) + ", 기준값 " + th.toFixed(2));
+      const fill = el("i"); fill.style.width = (r.probability * 100) + "%";
+      const mark = el("b", "th"); mark.style.left = "calc(" + (th * 100) + "% - 1px)";
+      bar.append(fill, mark);
+      line.appendChild(bar);
+      line.appendChild(el("span", "prob-num", "근거 확률 " + r.probability.toFixed(3)));
+      line.appendChild(el("span", "verdict " + (rrPasses(r, th) ? "pass" : "fail"),
+        rrPasses(r, th) ? "✓ 근거" : "기준 미달"));
+    } else {
+      const v = el("span", "verdict err", "⚠ " + (RR.status_labels[r.status] || r.status));
+      v.title = r.error || "";
+      line.appendChild(v);
+      line.appendChild(el("span", "hint", "판정 실패 — 확률 없이 맨 뒤에 두고 근거로 쓰지 않습니다"));
+    }
+    card.insertBefore(line, card.firstChild);
+    card.classList.toggle("below", !rrPasses(r, th));
+    right.appendChild(card);
+  });
+  $("#rr-grid").classList.remove("hidden");
+
+  // 기준값이나 K를 바꾸면 이미 만든 답변과 근거가 달라진다
+  const stale = RR_ANSWER_TH !== null && (RR_ANSWER_TH !== th || RR_ANSWER_K !== k);
+  $("#btn-rr-answer").classList.toggle("hidden", !stale && RR_ANSWER_TH !== null);
+  $("#rr-answers").classList.toggle("stale", stale);
+}
+
+// 같은 청크를 양쪽에서 함께 강조한다
+function rrHover(ev, on) {
+  const item = ev.target.closest("[data-key]");
+  if (!item) return;
+  $$("#rr-grid [data-key]").forEach((n) => n.classList.toggle("hot", on && n.dataset.key === item.dataset.key));
+}
+["#rr-before-list", "#rr-after-list"].forEach((id) => {
+  $(id).addEventListener("mouseover", (ev) => rrHover(ev, true));
+  $(id).addEventListener("mouseleave", (ev) => $$("#rr-grid .hot").forEach((n) => n.classList.remove("hot")));
+});
+
+function answerBlock(title, sub, a) {
+  const box = el("div", "answer" + (a.no_evidence ? " none" : a.error ? " none" : ""));
+  const head = el("div", "head");
+  head.appendChild(el("strong", null, title));
+  head.appendChild(el("span", null, sub));
+  if (a.used && a.used.length) head.appendChild(el("span", null, "근거 #" + a.used.map((u) => u.chunk_index).join(", #")));
+  if (a.latency !== undefined) head.appendChild(el("span", null, a.latency + "초"));
+  box.appendChild(head);
+  box.appendChild(el("div", "text", a.error ? "답변 생성 실패 — " + a.error
+    : a.no_evidence ? "⚠ 관련 근거 없음 — " + a.text : a.text));
+  return box;
+}
+
+function showRerankAnswers(ans, th, k) {
+  RR_ANSWER_TH = th; RR_ANSWER_K = k;
+  const box = $("#rr-answers");
+  box.innerHTML = "";
+  box.appendChild(answerBlock("재정렬 전", "벡터 상위 " + k + "개", ans.before));
+  box.appendChild(answerBlock("재정렬 후", "기준값 " + th.toFixed(2) + " 이상 상위 " + k + "개", ans.after));
+  box.classList.remove("hidden");
+  $("#rr-answers-label").classList.remove("hidden");
+  renderRerank();
+}
+
+function syncThreshold(src) {
+  const v = src.value;
+  $("#rr-th").value = v; $("#rr-th-num").value = v;
+  renderRerank();
+}
+$("#rr-th").oninput = () => syncThreshold($("#rr-th"));
+$("#rr-th-num").oninput = () => syncThreshold($("#rr-th-num"));
+$("#rr-k").oninput = () => renderRerank();
+
+$("#btn-rerank").onclick = async () => {
+  const query = $("#rr-query").value.trim();
+  if (!query) return msg("#rr-msg", "질문을 입력하세요", "err");
+  const candidates = Number($("#rr-n").value) || 20, k = Number($("#rr-k").value) || 5;
+  const wantAnswer = $("#rr-answer").checked, threshold = rrThreshold();
+  clearRerank();
+  $("#btn-rerank").disabled = true;
+  msg("#rr-msg", "후보 " + candidates + "개를 판정하는 중… (Decisions API " + candidates + "회 호출"
+    + (wantAnswer ? ", 답변 2개 생성" : "") + ")");
+  try {
+    const d = await api("/api/rerank", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, candidates, k, threshold, answer: wantAnswer }),
+    });
+    RR = d;
+    renderRerank();
+    if (d.answers) showRerankAnswers(d.answers, d.threshold, d.k);
+    msg("#rr-msg", "후보 " + d.candidates + "개 판정 완료 · " + d.latency + "초"
+      + (d.failed ? " · 판정 실패 " + d.failed + "건" : ""), d.failed ? "err" : "ok");
+  } catch (e) { msg("#rr-msg", e.message, "err"); }
+  finally { $("#btn-rerank").disabled = false; }
+};
+$("#rr-query").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#btn-rerank").click(); });
+
+$("#btn-rr-answer").onclick = async () => {
+  if (!RR) return;
+  const threshold = rrThreshold(), k = Number($("#rr-k").value) || 5;
+  $("#btn-rr-answer").disabled = true;
+  msg("#rr-msg", "같은 후보로 답변을 다시 만드는 중…");
+  try {
+    const d = await api("/api/rerank/answer", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rerank_id: RR.rerank_id, threshold, k }),
+    });
+    showRerankAnswers(d.answers, d.threshold, d.k);
+    msg("#rr-msg", "기준값 " + d.threshold.toFixed(2) + "로 답변을 다시 만들었습니다", "ok");
+  } catch (e) { msg("#rr-msg", e.message, "err"); }
+  finally { $("#btn-rr-answer").disabled = false; }
+};

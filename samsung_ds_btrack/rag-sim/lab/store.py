@@ -8,6 +8,8 @@
 별도 모델을 내려받지 않는다.
 """
 
+import hashlib
+import json
 import os
 import shutil
 
@@ -29,11 +31,59 @@ def _collection(client=None):
     )
 
 
+# 적재 내용이 바뀔 때마다 1씩 오른다. BM25 색인이 다시 만들지 판단하는 데 쓴다.
+_VERSION = [0]
+
+
+def version():
+    return _VERSION[0]
+
+
+def all_records():
+    """적재된 청크 전체의 원문과 메타데이터. → (원문 목록, 메타데이터 목록)"""
+    col = _collection()
+    if col.count() == 0:
+        return [], []
+    got = col.get(include=["documents", "metadatas"])
+    return got.get("documents") or [], got.get("metadatas") or []
+
+
 def reset():
     """저장소를 비운다. 이후 적재는 빈 컬렉션에서 다시 시작한다."""
     try:
         _client().delete_collection(config.COLLECTION)
     except Exception:                          # noqa: BLE001 — 컬렉션이 없으면 무시한다
+        pass
+    _VERSION[0] += 1
+    shutil.rmtree(config.PROFILE_DIR, ignore_errors=True)
+
+
+# ── 의미 기반 청킹 기록 ──────────────────────────────────────────────
+# 문장 유사도 배열은 청크 메타데이터에 넣기에 크므로 문서마다 JSON 파일로 따로 둔다.
+# 파일명은 문서명의 해시라서 문서명에 어떤 글자가 있어도 폴더 밖을 가리키지 않는다.
+def _profile_path(doc_name):
+    digest = hashlib.sha1(doc_name.encode("utf-8")).hexdigest()
+    return os.path.join(config.PROFILE_DIR, digest + ".json")
+
+
+def save_profile(doc_name, profile):
+    os.makedirs(config.PROFILE_DIR, exist_ok=True)
+    with open(_profile_path(doc_name), "w", encoding="utf-8") as f:
+        json.dump({**profile, "document": doc_name}, f, ensure_ascii=False)
+
+
+def load_profile(doc_name):
+    try:
+        with open(_profile_path(doc_name), "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def delete_profile(doc_name):
+    try:
+        os.remove(_profile_path(doc_name))
+    except OSError:
         pass
 
 
@@ -43,6 +93,13 @@ def wipe_files():
 
 
 def add(doc_name, chunks, vectors):
+    try:
+        _add(doc_name, chunks, vectors)
+    finally:
+        _VERSION[0] += 1          # 바꾼 뒤에 올린다. 바뀌는 도중에 만든 색인은 버려진다
+
+
+def _add(doc_name, chunks, vectors):
     col = _collection()
     col.add(
         ids=["%s#%d" % (doc_name, c["index"]) for c in chunks],
@@ -145,4 +202,6 @@ def delete_document(doc_name):
     col = _collection()
     count = len(col.get(where={"document": doc_name}, include=[])["ids"])
     col.delete(where={"document": doc_name})
+    _VERSION[0] += 1
+    delete_profile(doc_name)
     return count
