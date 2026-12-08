@@ -52,6 +52,13 @@ Python 코드를 고치면 서버를 재시작해야 반영되고, `static/`의 
 - 호출 흐름은 `static/app.js` → `lab/web.py`(HTTP 서버·API·현재 작업 상태) → 기능별 모듈(`parsing` · `chunking` · `store` · `answer`)입니다. 임베딩과 답변 생성은 모두 `lab/llm.py`를 거칩니다.
 - 파싱·청킹 결과는 **서버 메모리에만** 있어서 서버를 재시작하면 사라집니다. 업로드한 PDF는 `data/`, 벡터는 `chroma_db/`(컬렉션 `rag_lab`)에 저장되며, 둘 다 gitignore 대상입니다.
 - 모델, 포트, 청킹 크기·전략, top-K 기본값은 모두 `lab/config.py`에 있습니다. 임베딩 모델은 `text-embedding-3-small`(1536차원)입니다. OCR은 지원하지 않습니다.
+- 검색(`/api/search`)은 `mode`로 갈립니다: `hybrid`(기본, `lab/hybrid.py`가 벡터·BM25 순위를 RRF `Σ1/(60+rank)`로 합침) · `vector` · `bm25`(`lab/bm25.py`, 영문 단어 + 한글 문자 바이그램). `hyde`를 켜면 `lab/hyde.py`가 **영문** 가상 답변을 만들어 질문 벡터와 평균 내고, BM25에는 질문 + 가상 답변을 넣습니다. 영문 고정은 Responses API의 `instructions`와 한글 비율 재시도 1회로 지킵니다.
+- BM25 색인은 메모리 캐시이며 `store.version()`이 바뀌면(적재·삭제·초기화) 다시 만듭니다. `store`에 기록을 바꾸는 함수를 추가할 때는 버전도 올려야 합니다.
+- Chroma `add`는 이미 있는 id를 조용히 건너뜁니다. 그래서 `/api/embed`는 같은 문서의 이전 기록을 먼저 지운 뒤 적재합니다.
+- 의미 기반 청킹(`chunking.chunk_semantic`)은 이웃 문장 유사도가 하위 `SEMANTIC_PERCENTILE`(20%) 지점보다 낮은 곳에서 나누고, 크기 상한도 함께 적용합니다. 그래프용 프로파일은 `data/semantic_profiles/`에 문서별 JSON으로 저장되고, 문서 삭제·초기화 때 함께 지워집니다.
+- 근거 문장 강조(`lab/highlight.py`)는 청크를 문장으로 나눠 임베딩하므로 검색 한 번에 임베딩 호출이 추가됩니다.
+- ⑤ 재정렬 탭(`lab/rerank.py`, `/api/rerank`)은 벡터 후보마다 Decisions API(`gpt-6-luna`, predicate 질문 `is_answer_evidence`)를 병렬(`RERANK_WORKERS`)로 호출해 확률순으로 다시 정렬합니다. 거절·형식 오류·네트워크 오류는 0으로 바꾸지 않고 `status`로 남겨 맨 뒤에 둡니다. 기준값을 넘는 근거가 없으면 답변을 생성하지 않고 안내 문구를 돌려줍니다. 결과는 `rerank_id`로 `RERANKS`(최근 20개)에 보관하며, `/api/rerank/answer`는 이 id로 기준값만 바꿔 답변을 다시 만듭니다(모르는 id는 409).
+- rag-sim에는 자동 테스트가 없습니다. 모듈 단위로 확인할 때는 `lab.llm.decide`·임베딩 함수를 가짜로 바꿔 끼워 오프라인으로 실행합니다.
 
 ### line-sim
 - `sim.py`가 `timeline.json`·`maintenance.json`의 합성 이벤트를 monotonic 시계에 맞춰 공개하고(180초 동안 13개 이벤트), `server.py`는 HTTP 라우팅만 담당합니다. API 계약은 `API_GUIDE.md` 1부에 있습니다(`run_id` 불일치 409, 잘못된 인자 400, `as_of_seq`로 조회 시점 고정).
