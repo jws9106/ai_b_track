@@ -1,0 +1,50 @@
+강의 노트
+
+
+AI Agent = Instructions + LLM + Tools + Context information
+
+LLM은 주어진걸 활용하는거
+
+Instruction(지침)
+Context Information(정보)
+
+
+27년도 신사업계획 요청시
+  - 그냥 신청하면 역질문을 해서 contextinformation을 맞추어 가지만
+    우리가 원하는 내용을 얻기란 쉽지않다. --> 내부 정보를 전달해야함. -> 상세한 요청 사항 추가가 필요
+ - 굳이 일일이 설명하지 않아도. 내 폴더에서 찾아서 알아서 구성하면 좋겠다. 
+
+
+* RAG 관련 작업으로 위를 대응할 수 잇다. 
+
+
+(Info) -> LLM -> (Answer)  <== Retrieval Augmented Generation
+
+Embedding Model: 
+	* Enterprise급 말고, 개인이 돌리기에 무리가 없는
+	* RTX3060 VRAM 8GB 급에서 쾌적하게 돌아가는 경우
+	* 어떻게 활용할껀지 고민해 볼 필요가 있따. 
+
+Naive RAG (= Vetor RAG) <== (2020, Meta)
+	* 정치사회경제문화 전반적으로 질문에 빠르게 답변하게 만들려면 어떻게 해야 하는가?
+		* 이거 학습이 안되어 있는 model은 답변하기 너무 어렵다 .
+	* 2022년 말에 ChatGPT3가 상용화됨
+	* 2020년에 튜링테스트(사람Vs기계 인가) 통과가 목표
+		* 몇초만에 답변해야 튜링테스트가 통과되는가? 당시에는 늦어도 2초이내에 답변
+		* 수십GB 이상의 텍스트 데이터를 검색하고 답변하는 logic이 필요
+		* 여기서 임베딩 모델: 엄청나게 많은량의 데이터를 분석하고, N개의 특성으로 분류하는 일종의 분류기(Classifier) -> n차원의 벡터
+			* 임베딩: 비디오, 오디오, 텍스트 -> 벡터
+		* 분류기를 통해 대량의 자료중 유관성을 가지는 데이터를 빠르게 검색 가능 -> 검색 시간을 단축
+
+
+
+01번 등록후 질문: 삼성 DS 품질 이상 감지 및 예방 방법
+02/03 등록후 질문: 1 FIT은 무슨 의미인가요?
+
+
+Multi-modal RAG
+Advanced RAG
+---
+Graph RAG
+Agentic RAG
+
